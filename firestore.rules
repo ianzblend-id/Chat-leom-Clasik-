@@ -1,0 +1,564 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Helper Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidChatId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 260 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function getChatData(chatId) {
+      return get(/databases/$(database)/documents/chats/$(chatId)).data;
+    }
+
+    function chatExists(chatId) {
+      return exists(/databases/$(database)/documents/chats/$(chatId));
+    }
+
+    function isChatParticipant(chatId) {
+      return chatExists(chatId) && (request.auth.uid in getChatData(chatId).participantIds);
+    }
+
+    function isPublicChannelChat(chatId) {
+      return chatExists(chatId) && getChatData(chatId).isPublicChannel == true;
+    }
+
+    function isValidPin(pin) {
+      return pin is string && pin.size() == 8 && pin.matches('^[A-F0-9]{8}$');
+    }
+
+    function isValidContactArray(arr) {
+      return arr is list && arr.size() <= 50 && (arr.size() == 0 || isValidId(arr[0]));
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserPublic(data) {
+      return data.keys().hasAll([
+          'uid', 'pin', 'displayName', 'initials', 'avatarColor',
+          'username', 'bio', 'statusMessage', 'isOnline', 'discoverable', 'lastSeen', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'pin', 'displayName', 'initials', 'avatarColor',
+          'username', 'bio', 'statusMessage', 'isOnline', 'discoverable', 'lastSeen', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        isValidPin(data.pin) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        data.initials is string && data.initials.size() >= 1 && data.initials.size() <= 4 &&
+        data.avatarColor is string && data.avatarColor.size() == 7 && data.avatarColor.matches('^#[0-9A-Fa-f]{6}$') &&
+        data.username is string && data.username.size() >= 2 && data.username.size() <= 40 &&
+        data.bio is string && data.bio.size() <= 200 &&
+        data.statusMessage is string && data.statusMessage.size() <= 140 &&
+        data.isOnline is bool &&
+        data.discoverable is bool &&
+        data.lastSeen is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivate(data) {
+      return data.keys().hasAll(['uid', 'email', 'phone', 'bubbleTheme', 'nightIntensity', 'contactUids', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'phone', 'bubbleTheme', 'nightIntensity', 'contactUids', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.phone is string && data.phone.size() <= 30 &&
+        data.bubbleTheme in ['orange', 'amber'] &&
+        data.nightIntensity in ['oled', 'charcoal'] &&
+        isValidContactArray(data.contactUids) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidParticipantArray(arr) {
+      return arr is list &&
+        arr.size() >= 1 &&
+        arr.size() <= 25 &&
+        isValidId(arr[0]);
+    }
+
+    function isValidUidSubset(arr, participants) {
+      return arr is list &&
+        arr.size() <= 25 &&
+        (arr.size() == 0 || (isValidId(arr[0]) && (arr[0] in participants)));
+    }
+
+    function isValidChat(data) {
+      return data.keys().hasAll([
+          'id', 'type', 'title', 'description', 'avatarColor', 'ownerId', 'isPublicChannel',
+          'participantIds', 'lastMessageText', 'lastMessageSenderId', 'lastMessageSenderName',
+          'lastMessageStatus', 'pinnedMessageId', 'pinnedMessageText', 'unread0', 'unread1',
+          'pinnedBy', 'mutedBy', 'archivedBy', 'typingUid', 'typingName',
+          'lastMessageAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'type', 'title', 'description', 'avatarColor', 'ownerId', 'isPublicChannel',
+          'participantIds', 'lastMessageText', 'lastMessageSenderId', 'lastMessageSenderName',
+          'lastMessageStatus', 'pinnedMessageId', 'pinnedMessageText', 'unread0', 'unread1',
+          'pinnedBy', 'mutedBy', 'archivedBy', 'typingUid', 'typingName',
+          'lastMessageAt', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidChatId(data.id) &&
+        data.type in ['direct', 'saved', 'group', 'channel'] &&
+        data.title is string && data.title.size() <= 80 &&
+        data.description is string && data.description.size() <= 240 &&
+        data.avatarColor is string && data.avatarColor.size() == 7 && data.avatarColor.matches('^#[0-9A-Fa-f]{6}$') &&
+        isValidId(data.ownerId) &&
+        data.isPublicChannel is bool &&
+        isValidParticipantArray(data.participantIds) &&
+        data.lastMessageText is string && data.lastMessageText.size() <= 1000 &&
+        data.lastMessageSenderId is string && data.lastMessageSenderId.size() <= 128 &&
+        data.lastMessageSenderName is string && data.lastMessageSenderName.size() <= 80 &&
+        data.lastMessageStatus in ['sent', 'read'] &&
+        data.pinnedMessageId is string && data.pinnedMessageId.size() <= 128 &&
+        data.pinnedMessageText is string && data.pinnedMessageText.size() <= 300 &&
+        data.unread0 is int && data.unread0 >= 0 && data.unread0 <= 100000 &&
+        data.unread1 is int && data.unread1 >= 0 && data.unread1 <= 100000 &&
+        isValidUidSubset(data.pinnedBy, data.participantIds) &&
+        isValidUidSubset(data.mutedBy, data.participantIds) &&
+        isValidUidSubset(data.archivedBy, data.participantIds) &&
+        data.typingUid is string && data.typingUid.size() <= 128 &&
+        data.typingName is string && data.typingName.size() <= 80 &&
+        data.lastMessageAt is timestamp &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidReactionList(arr) {
+      return arr is list && arr.size() <= 25 && (arr.size() == 0 || isValidId(arr[0]));
+    }
+
+    function isValidReactionsMap(rx) {
+      return rx is map &&
+        rx.keys().hasAll(['thumb', 'heart', 'laugh', 'fire', 'pray']) &&
+        rx.keys().hasOnly(['thumb', 'heart', 'laugh', 'fire', 'pray']) &&
+        isValidReactionList(rx.thumb) &&
+        isValidReactionList(rx.heart) &&
+        isValidReactionList(rx.laugh) &&
+        isValidReactionList(rx.fire) &&
+        isValidReactionList(rx.pray);
+    }
+
+    function isValidMessage(data) {
+      return data.keys().hasAll([
+          'id', 'senderId', 'senderName', 'kind', 'text', 'stickerId',
+          'attachmentName', 'attachmentSize', 'attachmentType', 'voiceDuration',
+          'locationLat', 'locationLng', 'locationAccuracy', 'isLiveLocation', 'liveLocationActive',
+          'replyToId', 'replyToText', 'replyToSenderName', 'forwardedFromName',
+          'edited', 'reactions', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'senderId', 'senderName', 'kind', 'text', 'stickerId',
+          'attachmentName', 'attachmentSize', 'attachmentType', 'voiceDuration',
+          'locationLat', 'locationLng', 'locationAccuracy', 'isLiveLocation', 'liveLocationActive',
+          'replyToId', 'replyToText', 'replyToSenderName', 'forwardedFromName',
+          'edited', 'reactions', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.senderId) &&
+        data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80 &&
+        data.kind in ['text', 'sticker', 'attachment', 'voice', 'location', 'ping'] &&
+        data.text is string && data.text.size() <= 2000 &&
+        data.stickerId is string && data.stickerId.size() <= 64 &&
+        data.attachmentName is string && data.attachmentName.size() <= 160 &&
+        data.attachmentSize is string && data.attachmentSize.size() <= 40 &&
+        data.attachmentType is string && data.attachmentType.size() <= 80 &&
+        data.voiceDuration is int && data.voiceDuration >= 0 && data.voiceDuration <= 600 &&
+        data.locationLat is number && data.locationLat >= -90 && data.locationLat <= 90 &&
+        data.locationLng is number && data.locationLng >= -180 && data.locationLng <= 180 &&
+        data.locationAccuracy is number && data.locationAccuracy >= 0 && data.locationAccuracy <= 100000 &&
+        data.isLiveLocation is bool &&
+        data.liveLocationActive is bool &&
+        data.replyToId is string && data.replyToId.size() <= 128 &&
+        data.replyToText is string && data.replyToText.size() <= 200 &&
+        data.replyToSenderName is string && data.replyToSenderName.size() <= 80 &&
+        data.forwardedFromName is string && data.forwardedFromName.size() <= 80 &&
+        data.edited is bool &&
+        isValidReactionsMap(data.reactions) &&
+        data.status in ['sent', 'read'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    // Public User Profiles & Online Presence (Zero PII)
+    match /users/{userId} {
+      allow get: if isVerifiedUser() && isValidId(userId);
+      allow list: if isVerifiedUser() && resource.data.discoverable == true;
+
+      allow create: if isVerifiedUser() &&
+        isOwner(userId) &&
+        isValidId(userId) &&
+        isValidUserPublic(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().lastSeen == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+        isOwner(userId) &&
+        isValidId(userId) &&
+        isValidUserPublic(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            !('pin' in existing()) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'pin', 'statusMessage', 'isOnline', 'lastSeen', 'updatedAt'
+            ]) &&
+            incoming().lastSeen == request.time
+          ) ||
+          (
+            ('pin' in existing()) &&
+            incoming().pin == existing().pin &&
+            (
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'displayName', 'initials', 'avatarColor', 'username', 'bio', 'statusMessage', 'discoverable', 'updatedAt'
+              ]) ||
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['isOnline', 'lastSeen', 'updatedAt']) &&
+                incoming().lastSeen == request.time
+              )
+            )
+          )
+        );
+
+      allow delete: if false;
+
+      // Private PII & Preferences (Strictly Owner-Only)
+      match /private/{docId} {
+        allow get: if isVerifiedUser() && isOwner(userId) && isValidId(docId);
+        allow list: if false;
+
+        allow create: if isVerifiedUser() &&
+          isOwner(userId) &&
+          docId == 'info' &&
+          isValidUserPrivate(incoming()) &&
+          incoming().uid == request.auth.uid &&
+          incoming().updatedAt == request.time;
+
+        allow update: if isVerifiedUser() &&
+          isOwner(userId) &&
+          docId == 'info' &&
+          isValidUserPrivate(incoming()) &&
+          incoming().uid == existing().uid &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'email', 'phone', 'bubbleTheme', 'nightIntensity', 'contactUids', 'updatedAt'
+          ]);
+
+        allow delete: if false;
+      }
+    }
+
+    // BBM PIN O(1) Lookup Directory
+    match /pins/{pinCode} {
+      allow get: if isVerifiedUser() && isValidPin(pinCode);
+      allow list: if false;
+
+      allow create: if isVerifiedUser() &&
+        isValidPin(pinCode) &&
+        incoming().keys().hasAll(['pin', 'uid', 'createdAt']) &&
+        incoming().keys().hasOnly(['pin', 'uid', 'createdAt']) &&
+        incoming().pin == pinCode &&
+        incoming().uid == request.auth.uid &&
+        incoming().createdAt == request.time;
+
+      allow update, delete: if false;
+    }
+
+    // Conversations (Direct, Saved, Group, Channel)
+    match /chats/{chatId} {
+      allow get: if isVerifiedUser() &&
+        isValidChatId(chatId) && (
+          (resource != null && (existing().isPublicChannel == true || (request.auth.uid in existing().participantIds))) ||
+          (resource == null && (
+            chatId == ('saved_' + request.auth.uid) ||
+            (request.auth.uid in chatId.split('_'))
+          ))
+        );
+
+      allow list: if isVerifiedUser() && (
+        resource.data.isPublicChannel == true ||
+        (request.auth.uid in resource.data.participantIds)
+      );
+
+      allow create: if isVerifiedUser() &&
+        isValidChatId(chatId) &&
+        isValidChat(incoming()) &&
+        incoming().id == chatId &&
+        incoming().ownerId == request.auth.uid &&
+        (request.auth.uid in incoming().participantIds) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        incoming().lastMessageAt == request.time &&
+        (
+          (
+            incoming().type == 'saved' &&
+            incoming().participantIds.size() == 1 &&
+            incoming().isPublicChannel == false
+          ) ||
+          (
+            incoming().type == 'direct' &&
+            incoming().participantIds.size() == 2 &&
+            incoming().participantIds[0] != incoming().participantIds[1] &&
+            incoming().isPublicChannel == false &&
+            exists(/databases/$(database)/documents/users/$(incoming().participantIds[0])) &&
+            exists(/databases/$(database)/documents/users/$(incoming().participantIds[1]))
+          ) ||
+          (
+            incoming().type == 'group' &&
+            incoming().title.size() >= 1 &&
+            incoming().isPublicChannel == false
+          ) ||
+          (
+            incoming().type == 'channel' &&
+            incoming().title.size() >= 1
+          )
+        );
+
+      allow update: if isVerifiedUser() &&
+        isValidChatId(chatId) &&
+        isValidChat(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().type == existing().type &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            !('ownerId' in existing()) &&
+            (request.auth.uid in existing().participantIds) &&
+            incoming().participantIds == existing().participantIds &&
+            (incoming().ownerId in existing().participantIds)
+          ) ||
+          (
+            ('ownerId' in existing()) &&
+            incoming().ownerId == existing().ownerId &&
+            (
+          // Action 1: Send message & update chat preview
+          (
+            (
+              (existing().type != 'channel' && (request.auth.uid in existing().participantIds)) ||
+              (existing().type == 'channel' && existing().ownerId == request.auth.uid)
+            ) &&
+            incoming().participantIds == existing().participantIds &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'lastMessageText', 'lastMessageSenderId', 'lastMessageSenderName',
+              'lastMessageStatus', 'lastMessageAt', 'unread0', 'unread1',
+              'typingUid', 'typingName', 'updatedAt'
+            ]) &&
+            incoming().lastMessageSenderId == request.auth.uid &&
+            incoming().lastMessageAt == request.time
+          ) ||
+          // Action 2: Mark incoming messages as read
+          (
+            (request.auth.uid in existing().participantIds) &&
+            incoming().participantIds == existing().participantIds &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'lastMessageStatus', 'unread0', 'unread1', 'updatedAt'
+            ])
+          ) ||
+          // Action 3: Update typing indicator
+          (
+            (request.auth.uid in existing().participantIds) &&
+            incoming().participantIds == existing().participantIds &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['typingUid', 'typingName', 'updatedAt']) &&
+            (incoming().typingUid == '' || incoming().typingUid == request.auth.uid)
+          ) ||
+          // Action 4: Toggle pin, mute, or archive
+          (
+            (request.auth.uid in existing().participantIds) &&
+            incoming().participantIds == existing().participantIds &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'pinnedBy', 'mutedBy', 'archivedBy', 'updatedAt'
+            ])
+          ) ||
+          // Action 5: Pin or unpin a message inside chat
+          (
+            (
+              (existing().type != 'channel' && (request.auth.uid in existing().participantIds)) ||
+              (existing().type == 'channel' && existing().ownerId == request.auth.uid)
+            ) &&
+            incoming().participantIds == existing().participantIds &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'pinnedMessageId', 'pinnedMessageText', 'updatedAt'
+            ])
+          ) ||
+          // Action 6: Add member to group
+          (
+            existing().type == 'group' &&
+            (request.auth.uid in existing().participantIds) &&
+            incoming().participantIds.size() >= existing().participantIds.size() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'participantIds', 'updatedAt'
+            ])
+          ) ||
+          // Action 7: Follow or unfollow a public channel
+          (
+            existing().type == 'channel' &&
+            existing().isPublicChannel == true &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'participantIds', 'updatedAt'
+            ])
+          ) ||
+          // Action 8: Clear chat history
+          (
+            (
+              (existing().type != 'channel' && (request.auth.uid in existing().participantIds)) ||
+              (existing().type == 'channel' && existing().ownerId == request.auth.uid)
+            ) &&
+            incoming().participantIds == existing().participantIds &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'lastMessageText', 'lastMessageSenderId', 'lastMessageSenderName',
+              'lastMessageStatus', 'unread0', 'unread1',
+              'pinnedMessageId', 'pinnedMessageText', 'updatedAt'
+            ]) &&
+            incoming().lastMessageText == '' &&
+            incoming().lastMessageSenderId == ''
+          )
+            )
+          )
+        );
+
+      allow delete: if false;
+
+      // Messages Subcollection
+      match /messages/{messageId} {
+        allow get: if isVerifiedUser() &&
+          isValidChatId(chatId) &&
+          isValidId(messageId) &&
+          (isChatParticipant(chatId) || isPublicChannelChat(chatId));
+
+        allow list: if isVerifiedUser() &&
+          isValidChatId(chatId) &&
+          (isChatParticipant(chatId) || isPublicChannelChat(chatId));
+
+        allow create: if isVerifiedUser() &&
+          isValidChatId(chatId) &&
+          isValidId(messageId) &&
+          isValidMessage(incoming()) &&
+          incoming().id == messageId &&
+          incoming().senderId == request.auth.uid &&
+          incoming().edited == false &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          chatExists(chatId) &&
+          (
+            (getChatData(chatId).type != 'channel' && (request.auth.uid in getChatData(chatId).participantIds)) ||
+            (getChatData(chatId).type == 'channel' && getChatData(chatId).ownerId == request.auth.uid)
+          ) &&
+          getAfter(/databases/$(database)/documents/chats/$(chatId)).data.updatedAt == request.time;
+
+        allow update: if isVerifiedUser() &&
+          isValidChatId(chatId) &&
+          isValidId(messageId) &&
+          isValidMessage(incoming()) &&
+          (isChatParticipant(chatId) || isPublicChannelChat(chatId)) &&
+          incoming().id == existing().id &&
+          incoming().senderId == existing().senderId &&
+          incoming().createdAt == existing().createdAt &&
+          (
+            (
+              !('kind' in existing()) &&
+              isChatParticipant(chatId) &&
+              incoming().text == existing().text &&
+              incoming().updatedAt == request.time
+            ) ||
+            (
+              ('kind' in existing()) &&
+              !('locationLat' in existing()) &&
+              isChatParticipant(chatId) &&
+              incoming().senderName == existing().senderName &&
+              incoming().kind == existing().kind &&
+              incoming().locationLat == 0 &&
+              incoming().locationLng == 0 &&
+              incoming().locationAccuracy == 0 &&
+              incoming().isLiveLocation == false &&
+              incoming().liveLocationActive == false &&
+              (incoming().text == existing().text || (existing().senderId == request.auth.uid && existing().kind == 'text' && incoming().edited == true)) &&
+              incoming().updatedAt == request.time
+            ) ||
+            (
+              ('kind' in existing()) &&
+              ('locationLat' in existing()) &&
+              incoming().senderName == existing().senderName &&
+              incoming().kind == existing().kind &&
+              (
+            // Mark read by recipient
+            (
+              existing().senderId != request.auth.uid &&
+              existing().status == 'sent' &&
+              incoming().status == 'read' &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['status'])
+            ) ||
+            // Edit own text message
+            (
+              existing().senderId == request.auth.uid &&
+              existing().kind == 'text' &&
+              incoming().text.size() >= 1 &&
+              incoming().edited == true &&
+              incoming().updatedAt == request.time &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['text', 'edited', 'updatedAt'])
+            ) ||
+            // Toggle emoji reaction by participant or channel follower
+            (
+              (request.auth.uid in getChatData(chatId).participantIds) &&
+              incoming().updatedAt == request.time &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['reactions', 'updatedAt'])
+            ) ||
+            // Update or stop live location by sender
+            (
+              existing().senderId == request.auth.uid &&
+              existing().kind == 'location' &&
+              existing().isLiveLocation == true &&
+              incoming().isLiveLocation == true &&
+              incoming().updatedAt == request.time &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'locationLat', 'locationLng', 'locationAccuracy', 'liveLocationActive', 'text', 'updatedAt'
+              ])
+            )
+              )
+            )
+          );
+
+        allow delete: if isVerifiedUser() &&
+          isValidChatId(chatId) &&
+          isValidId(messageId) &&
+          chatExists(chatId) &&
+          (
+            existing().senderId == request.auth.uid ||
+            getChatData(chatId).ownerId == request.auth.uid ||
+            (getChatData(chatId).type == 'direct' && (request.auth.uid in getChatData(chatId).participantIds))
+          );
+      }
+    }
+  }
+}

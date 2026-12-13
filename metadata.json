@@ -1,0 +1,6 @@
+{
+  "name": "Lemon Classic Chat",
+  "description": "Lemon Classic Chat — Aplikasi pesan instan modern berbahasa Indonesia dengan fitur real-time Firebase.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

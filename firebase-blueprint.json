@@ -1,0 +1,148 @@
+{
+  "entities": {
+    "UserPublic": {
+      "title": "UserPublic",
+      "description": "Public user profile, unique BBM PIN, status message, and real-time online presence visible to authenticated chat participants.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "pin": { "type": "string", "minLength": 8, "maxLength": 8, "pattern": "^[A-F0-9]{8}$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "initials": { "type": "string", "minLength": 1, "maxLength": 4 },
+        "avatarColor": { "type": "string", "minLength": 7, "maxLength": 7, "pattern": "^#[0-9A-Fa-f]{6}$" },
+        "username": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "bio": { "type": "string", "minLength": 0, "maxLength": 200 },
+        "statusMessage": { "type": "string", "minLength": 0, "maxLength": 140 },
+        "isOnline": { "type": "boolean" },
+        "discoverable": { "type": "boolean" },
+        "lastSeen": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "pin", "displayName", "initials", "avatarColor", "username", "bio", "statusMessage", "isOnline", "discoverable", "lastSeen", "updatedAt"]
+    },
+    "PinDirectory": {
+      "title": "PinDirectory",
+      "description": "Direct O(1) lookup document mapping an 8-character BBM PIN to its owner UID.",
+      "type": "object",
+      "properties": {
+        "pin": { "type": "string", "minLength": 8, "maxLength": 8, "pattern": "^[A-F0-9]{8}$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["pin", "uid", "createdAt"]
+    },
+    "UserPrivate": {
+      "title": "UserPrivate",
+      "description": "Private user PII, saved BBM contact UIDs, and UI preferences strictly isolated to the account owner.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "phone": { "type": "string", "minLength": 0, "maxLength": 30 },
+        "bubbleTheme": { "type": "string", "enum": ["orange", "amber"] },
+        "nightIntensity": { "type": "string", "enum": ["oled", "charcoal"] },
+        "contactUids": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "phone", "bubbleTheme", "nightIntensity", "contactUids", "updatedAt"]
+    },
+    "Chat": {
+      "title": "Chat",
+      "description": "Direct 1-on-1 chat, Saved Messages, Group chat, or Broadcast Channel.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 260, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["direct", "saved", "group", "channel"] },
+        "title": { "type": "string", "minLength": 0, "maxLength": 80 },
+        "description": { "type": "string", "minLength": 0, "maxLength": 240 },
+        "avatarColor": { "type": "string", "minLength": 7, "maxLength": 7, "pattern": "^#[0-9A-Fa-f]{6}$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "isPublicChannel": { "type": "boolean" },
+        "participantIds": { "type": "array" },
+        "lastMessageText": { "type": "string", "minLength": 0, "maxLength": 1000 },
+        "lastMessageSenderId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "lastMessageSenderName": { "type": "string", "minLength": 0, "maxLength": 80 },
+        "lastMessageStatus": { "type": "string", "enum": ["sent", "read"] },
+        "pinnedMessageId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "pinnedMessageText": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "unread0": { "type": "integer" },
+        "unread1": { "type": "integer" },
+        "pinnedBy": { "type": "array" },
+        "mutedBy": { "type": "array" },
+        "archivedBy": { "type": "array" },
+        "typingUid": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "typingName": { "type": "string", "minLength": 0, "maxLength": 80 },
+        "lastMessageAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "type", "title", "description", "avatarColor", "ownerId", "isPublicChannel",
+        "participantIds", "lastMessageText", "lastMessageSenderId", "lastMessageSenderName",
+        "lastMessageStatus", "pinnedMessageId", "pinnedMessageText", "unread0", "unread1",
+        "pinnedBy", "mutedBy", "archivedBy", "typingUid", "typingName",
+        "lastMessageAt", "createdAt", "updatedAt"
+      ]
+    },
+    "Message": {
+      "title": "Message",
+      "description": "Individual real-time message supporting replies, forwarding, edits, reactions, stickers, and attachment/voice metadata.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "kind": { "type": "string", "enum": ["text", "sticker", "attachment", "voice", "location", "ping"] },
+        "text": { "type": "string", "minLength": 0, "maxLength": 2000 },
+        "stickerId": { "type": "string", "minLength": 0, "maxLength": 64 },
+        "attachmentName": { "type": "string", "minLength": 0, "maxLength": 160 },
+        "attachmentSize": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "attachmentType": { "type": "string", "minLength": 0, "maxLength": 80 },
+        "voiceDuration": { "type": "integer" },
+        "locationLat": { "type": "number" },
+        "locationLng": { "type": "number" },
+        "locationAccuracy": { "type": "number" },
+        "isLiveLocation": { "type": "boolean" },
+        "liveLocationActive": { "type": "boolean" },
+        "replyToId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "replyToText": { "type": "string", "minLength": 0, "maxLength": 200 },
+        "replyToSenderName": { "type": "string", "minLength": 0, "maxLength": 80 },
+        "forwardedFromName": { "type": "string", "minLength": 0, "maxLength": 80 },
+        "edited": { "type": "boolean" },
+        "reactions": { "type": "object" },
+        "status": { "type": "string", "enum": ["sent", "read"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "senderId", "senderName", "kind", "text", "stickerId",
+        "attachmentName", "attachmentSize", "attachmentType", "voiceDuration",
+        "locationLat", "locationLng", "locationAccuracy", "isLiveLocation", "liveLocationActive",
+        "replyToId", "replyToText", "replyToSenderName", "forwardedFromName",
+        "edited", "reactions", "status", "createdAt", "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserPublic" },
+      "description": "Public profile, BBM PIN, status message, and online/lastSeen presence for chat users."
+    },
+    "/pins/{pinCode}": {
+      "schema": { "$ref": "#/entities/PinDirectory" },
+      "description": "PIN lookup table for adding BBM contacts directly by 8-character PIN."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivate" },
+      "description": "Private user PII, contact list, and preferences accessible only by the owner."
+    },
+    "/chats/{chatId}": {
+      "schema": { "$ref": "#/entities/Chat" },
+      "description": "Direct chats, Saved Messages, Groups, and Channels."
+    },
+    "/chats/{chatId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/Message" },
+      "description": "Messages subcollection belonging to a chat, group, or channel."
+    }
+  }
+}
